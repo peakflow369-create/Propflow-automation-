@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PEAKFLOW // OPS CONSOLE</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --void:#05070d;
+    --panel:#0a0f1c;
+    --panel-2:#0d1428;
+    --line:#1c2740;
+    --phosphor:#39ff9e;
+    --phosphor-dim:#1f8a5c;
+    --violet:#9d7bff;
+    --amber:#ffb454;
+    --danger:#ff5c72;
+    --text:#c9d6ec;
+    --dim:#5c6a87;
+  }
+
+  *{ box-sizing:border-box; }
+  html{ scroll-behavior:smooth; }
+
+  body{
+    background:var(--void);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+    position:relative;
+  }
+
+  .font-display{ font-family:'Space Mono',monospace; }
+  .font-mono{ font-family:'JetBrains Mono',monospace; }
+
+  .text-phosphor{ color:var(--phosphor); }
+  .text-violet{ color:var(--violet); }
+  .text-amber{ color:var(--amber); }
+  .text-dim{ color:var(--dim); }
+  .border-line{ border-color:var(--line); }
+
+  /* ===== background grid + scanlines ===== */
+  .grid-veil{
+    position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image:
+      linear-gradient(rgba(57,255,158,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(57,255,158,0.035) 1px, transparent 1px);
+    background-size:42px 42px;
+    background-position: center top;
+    mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 92%);
+    animation: grid-drift 40s linear infinite;
+  }
+  @keyframes grid-drift{
+    0%{ background-position: 0px 0px; }
+    100%{ background-position: 42px 84px; }
+  }
+
+  .scanline-veil{
+    position:fixed; inset:0; pointer-events:none; z-index:1; opacity:0.5;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.018) 0px,
+      rgba(255,255,255,0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+
+  .vignette{
+    position:fixed; inset:0; pointer-events:none; z-index:1;
+    box-shadow: inset 0 0 180px rgba(0,0,0,0.75);
+  }
+
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:2px; }
+  ::-webkit-scrollbar-thumb:hover{ background:var(--phosphor-dim); }
+
+  /* ===== HUD panel: corner-bracket container ===== */
+  .hud-panel{
+    position:relative;
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border:1px solid var(--line);
+    border-radius:3px;
+  }
+  .hud-panel::before, .hud-panel::after{
+    content:''; position:absolute; width:12px; height:12px; pointer-events:none; z-index:2;
+  }
+  .hud-panel::before{ top:-1px; left:-1px; border-top:2px solid var(--accent, var(--phosphor)); border-left:2px solid var(--accent, var(--phosphor)); }
+  .hud-panel::after{ bottom:-1px; right:-1px; border-bottom:2px solid var(--accent, var(--phosphor)); border-right:2px solid var(--accent, var(--phosphor)); }
+
+  .hud-label{
+    font-family:'JetBrains Mono',monospace;
+    font-size:10px; letter-spacing:0.14em; color:var(--dim);
+  }
+
+  /* ===== pulsing status dot ===== */
+  .pulse-dot{ position:relative; width:8px; height:8px; border-radius:50%; background:var(--phosphor); }
+  .pulse-dot::after{
+    content:''; position:absolute; inset:-6px; border-radius:50%;
+    background:var(--phosphor); opacity:0.55;
+    animation:pulse-ring 1.8s cubic-bezier(0.4,0,0.6,1) infinite;
+  }
+  @keyframes pulse-ring{
+    0%{ transform:scale(0.5); opacity:0.55; }
+    70%{ transform:scale(2.1); opacity:0; }
+    100%{ transform:scale(2.1); opacity:0; }
+  }
+
+  /* ===== blinking cursor ===== */
+  .cursor-blink::after{
+    content:'█'; display:inline-block; color:var(--phosphor);
+    animation:blink 1s step-end infinite; margin-left:2px;
+  }
+  @keyframes blink{ 0%,49%{ opacity:1; } 50%,100%{ opacity:0; } }
+
+  /* ===== terminal ===== */
+  .terminal-log{
+    height:190px; overflow-y:auto;
+    font-family:'JetBrains Mono',monospace; font-size:12px; line-height:1.65;
+  }
+  .terminal-log .ln{ white-space:pre-wrap; word-break:break-word; }
+  .terminal-input-row{ font-family:'JetBrains Mono',monospace; font-size:12.5px; }
+  .terminal-input{
+    background:transparent; border:none; outline:none; color:var(--phosphor);
+    width:100%; caret-color:var(--phosphor);
+  }
+  .terminal-input::placeholder{ color:var(--dim); }
+
+  .chip{
+    font-family:'JetBrains Mono',monospace; font-size:10.5px;
+    border:1px solid var(--line); border-radius:3px; padding:4px 9px;
+    color:var(--dim); background:rgba(255,255,255,0.015);
+    transition:all 0.15s ease; cursor:pointer;
+  }
+  .chip:hover{ color:var(--phosphor); border-color:var(--phosphor-dim); background:rgba(57,255,158,0.05); }
+
+  /* ===== row insert flash + decode text ===== */
+  @keyframes row-flash{
+    0%{ background-color:rgba(57,255,158,0.14); }
+    100%{ background-color:transparent; }
+  }
+  .row-new{ animation: row-flash 2s ease-out; }
+  .row-new td:first-child{ box-shadow: inset 3px 0 0 var(--phosphor); }
+
+  @keyframes rise-in{
+    from{ opacity:0; transform:translateY(8px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+  .rise-in{ animation: rise-in 0.5s ease-out both; }
+
+  .toast{ animation: toast-in 0.35s cubic-bezier(0.16,1,0.3,1) both; }
+  @keyframes toast-in{
+    from{ opacity:0; transform:translateX(20px); }
+    to{ opacity:1; transform:translateX(0); }
+  }
+
+  .divider-fade{
+    height:1px;
+    background:linear-gradient(90deg, transparent, var(--line) 15%, var(--line) 85%, transparent);
+  }
+
+  .badge-status{
+    font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:0.08em;
+    background:rgba(57,255,158,0.08); border:1px solid rgba(57,255,158,0.3); color:var(--phosphor);
+    border-radius:2px;
+  }
+
+  .btn-console{
+    font-family:'JetBrains Mono',monospace; font-size:12px;
+    background:rgba(57,255,158,0.06); border:1px solid var(--phosphor-dim); color:var(--phosphor);
+    transition:all 0.15s ease; border-radius:3px;
+  }
+  .btn-console:hover{ background:rgba(57,255,158,0.14); box-shadow:0 0 16px -4px rgba(57,255,158,0.5); }
+  .btn-console:active{ transform:translateY(1px); }
+
+  .grep-bar{
+    background:rgba(0,0,0,0.35); border:1px solid var(--line); border-radius:3px;
+  }
+  .grep-bar:focus-within{ border-color:var(--phosphor-dim); }
+  .grep-bar input{ background:transparent; outline:none; color:var(--text); }
+  .grep-bar input::placeholder{ color:var(--dim); }
+
+  table.data-log th{ font-family:'JetBrains Mono',monospace; letter-spacing:0.1em; }
+  table.data-log td{ font-family:'JetBrains Mono',monospace; font-size:12.5px; }
+  .table-scroll{ max-height:460px; overflow-y:auto; }
+  thead.sticky-head th{ position:sticky; top:0; z-index:5; background:#080c17; }
+
+  @media (prefers-reduced-motion: reduce){
+    .pulse-dot::after,.row-new,.rise-in,.toast,.grid-veil,.cursor-blink::after{ animation:none !important; }
+  }
+</style>
+</head>
+
+<body class="relative">
+<div class="grid-veil"></div>
+<div class="scanline-veil"></div>
+<div class="vignette"></div>
+
+<div id="toastStack" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 w-[92%] sm:w-80"></div>
+
+<div class="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-7">
+
+  <!-- ============ HUD HEADER BAR ============ -->
+  <header class="hud-panel rounded-md px-4 sm:px-5 py-3.5 mb-5" style="--accent:var(--phosphor)">
+    <div class="flex flex-col lg:flex-row lg:items-center gap-3.5">
+
+      <!-- logo / title -->
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="w-9 h-9 border rounded-sm flex items-center justify-center font-display font-bold text-sm text-phosphor" style="border-color:var(--phosphor-dim)">
+          PF
+        </div>
+        <div>
+          <h1 class="font-display font-bold text-[15px] tracking-tight text-slate-100 leading-none">
+            PEAKFLOW<span class="text-phosphor">::</span>OPS
+          </h1>
+          <p class="hud-label mt-1">LEAD TELEMETRY / n8n BRIDGE</p>
+        </div>
+      </div>
+
+      <div class="hidden lg:block w-px h-9 bg-line"></div>
+
+      <!-- oscilloscope -->
+      <div class="flex-1 min-w-0">
+        <canvas id="scopeCanvas" class="w-full h-10 block"></canvas>
+      </div>
+
+      <div class="hidden lg:block w-px h-9 bg-line"></div>
+
+      <!-- status cluster -->
+      <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div class="flex items-center gap-2 px-2.5 py-1.5 border border-line rounded-sm">
+          <span class="pulse-dot"></span>
+          <span class="hud-label text-phosphor tracking-widest">ACTIVE</span>
+        </div>
+        <div class="px-2.5 py-1.5 border border-line rounded-sm hud-label">
+          UPTIME <span id="uptime" class="text-slate-300">00:00:00</span>
+        </div>
+        <div class="px-2.5 py-1.5 border border-line rounded-sm hud-label">
+          SYNC <span id="lastSync" class="text-slate-300">—</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ TOP METRIC READOUTS ============ -->
+  <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-5">
+
+    <div class="hud-panel rounded-md p-4 rise-in" style="--accent:var(--phosphor)">
+      <div class="flex items-start justify-between mb-1">
+        <p class="hud-label">TOTAL_LEADS.CAPTURED</p>
+        <span class="badge-status px-1.5 py-0.5">SYS_1</span>
+      </div>
+      <div class="flex items-end justify-between gap-3 mt-2">
+        <p id="totalLeads" class="font-display text-4xl font-bold text-slate-50 tabular-nums">0</p>
+        <canvas id="sparkTotal" class="w-20 h-9"></canvas>
+      </div>
+      <p class="text-xs text-dim mt-2 font-mono"><span id="todayIntake" class="text-phosphor">+0</span> intake today</p>
+    </div>
+
+    <div class="hud-panel rounded-md p-4 rise-in" style="--accent:var(--violet); animation-delay:0.06s">
+      <div class="flex items-start justify-between mb-1">
+        <p class="hud-label">WEEKLY_PULSE</p>
+        <span class="badge-status px-1.5 py-0.5" style="color:var(--violet);border-color:rgba(157,123,255,0.35);background:rgba(157,123,255,0.08)">SYS_2</span>
+      </div>
+      <div class="flex items-end justify-between gap-3 mt-2">
+        <p id="weeklyTotal" class="font-display text-4xl font-bold text-slate-50 tabular-nums">0</p>
+        <canvas id="sparkWeekly" class="w-20 h-9"></canvas>
+      </div>
+      <p class="text-xs text-dim mt-2 font-mono">report: <span id="weeklyReportDate" class="text-slate-300">none yet</span></p>
+    </div>
+
+    <div class="hud-panel rounded-md p-4 sm:col-span-2 lg:col-span-1 rise-in" style="--accent:var(--amber); animation-delay:0.12s">
+      <div class="flex items-start justify-between mb-1">
+        <p class="hud-label">LATEST_SIGNAL</p>
+        <span class="w-1.5 h-1.5 rounded-full" style="background:var(--amber)"></span>
+      </div>
+      <p id="latestLeadName" class="font-display text-xl font-bold text-slate-50 mt-2.5 truncate">awaiting_intake…</p>
+      <p class="text-xs text-dim mt-1.5 font-mono truncate"><span id="latestLeadProperty">—</span> · <span id="latestLeadTime">—</span></p>
+    </div>
+  </section>
+
+  <!-- ============ COMMAND TERMINAL ============ -->
+  <section class="hud-panel rounded-md p-4 mb-5 rise-in" style="--accent:var(--phosphor); animation-delay:0.16s">
+    <div class="flex items-center justify-between mb-2.5">
+      <p class="hud-label">WEBHOOK_RECEIVER // COMMAND CONSOLE</p>
+      <div class="flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full" style="background:var(--danger)"></span>
+        <span class="w-2 h-2 rounded-full" style="background:var(--amber)"></span>
+        <span class="w-2 h-2 rounded-full" style="background:var(--phosphor)"></span>
+      </div>
+    </div>
+
+    <div id="terminalLog" class="terminal-log bg-black/30 border border-line rounded-sm px-3 py-2.5 mb-2.5"></div>
+
+    <div class="terminal-input-row flex items-center gap-2 bg-black/30 border border-line rounded-sm px-3 py-2">
+      <span class="text-phosphor shrink-0">guest@peakflow<span class="text-dim">:~$</span></span>
+      <input id="terminalInput" type="text" class="terminal-input" placeholder="type 'help' to list commands" autocomplete="off">
+      <span class="cursor-blink shrink-0"></span>
+    </div>
+
+    <div class="flex flex-wrap gap-2 mt-3">
+      <span class="chip" onclick="runCommand('simulate lead')">simulate lead</span>
+      <span class="chip" onclick="runCommand('simulate report')">simulate report</span>
+      <span class="chip" onclick="runCommand('status')">status</span>
+      <span class="chip" onclick="runCommand('export csv')">export csv</span>
+      <span class="chip" onclick="runCommand('clear')">clear</span>
+      <span class="chip" onclick="runCommand('help')">help</span>
+    </div>
+  </section>
+
+  <!-- ============ CHART + WEEKLY REPORT ============ -->
+  <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
+
+    <div class="hud-panel rounded-md p-4 lg:col-span-2 rise-in" style="--accent:var(--phosphor); animation-delay:0.2s">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <p class="hud-label">INTAKE_WAVEFORM.LOG</p>
+          <p class="text-xs text-dim mt-1 font-mono">7-day rolling capture rate</p>
+        </div>
+        <span class="badge-status px-2 py-1">LIVE</span>
+      </div>
+      <div class="h-56 sm:h-64">
+        <canvas id="trendChart"></canvas>
+      </div>
+    </div>
+
+    <div class="hud-panel rounded-md p-4 flex flex-col rise-in" style="--accent:var(--violet); animation-delay:0.24s">
+      <div class="flex items-center justify-between mb-3">
+        <p class="hud-label">SUNDAY_REPORT.PKG</p>
+        <button onclick="pingSystem2WeeklyReport()" class="btn-console px-2.5 py-1.5 text-[11px] flex items-center gap-1.5 shrink-0" style="border-color:var(--violet); color:var(--violet); background:rgba(157,123,255,0.08)">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z" clip-rule="evenodd"/></svg>
+          Sync Weekly Report
+        </button>
+      </div>
+
+      <div class="space-y-2.5 flex-1 font-mono text-sm">
+        <div class="border border-line rounded-sm px-3 py-2.5">
+          <p class="hud-label mb-1">report_date</p>
+          <p id="reportDate" class="text-slate-200">null</p>
+        </div>
+        <div class="border border-line rounded-sm px-3 py-2.5">
+          <p class="hud-label mb-1">total_leads_this_week</p>
+          <p id="reportTotal" class="text-slate-50 font-display text-2xl font-bold">—</p>
+        </div>
+        <div class="border border-line rounded-sm px-3 py-2.5">
+          <p class="hud-label mb-1">latest_lead_name</p>
+          <p id="reportLatest" class="text-slate-200">null</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ LIVE LEAD STREAM TABLE ============ -->
+  <section class="hud-panel rounded-md p-4 rise-in" style="--accent:var(--phosphor); animation-delay:0.28s">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3.5">
+      <div>
+        <p class="hud-label">LIVE_LEAD_STREAM</p>
+        <p class="text-xs text-dim mt-1 font-mono"><span id="rowCount">0</span> records indexed</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+        <div class="grep-bar flex items-center gap-2 flex-1 md:flex-none md:w-72 px-3 py-2">
+          <span class="font-mono text-xs text-phosphor shrink-0">grep -i</span>
+          <input id="searchInput" type="text" placeholder='"name|email"' class="flex-1 font-mono text-sm" oninput="renderTable()">
+        </div>
+        <button onclick="runCommand('export csv')" class="btn-console px-3.5 py-2 flex items-center gap-2 shrink-0">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 3a1 1 0 011 1v8.586l2.293-2.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 111.414-1.414L9 12.586V4a1 1 0 011-1z" clip-rule="evenodd"/></svg>
+          export.csv
+        </button>
+      </div>
+    </div>
+
+    <div class="divider-fade mb-2"></div>
+
+    <div class="table-scroll rounded-sm">
+      <table class="w-full data-log">
+        <thead class="sticky-head">
+          <tr class="text-left">
+            <th class="hud-label px-3 py-2.5">NAME</th>
+            <th class="hud-label px-3 py-2.5 hidden sm:table-cell">EMAIL</th>
+            <th class="hud-label px-3 py-2.5 hidden md:table-cell">PHONE</th>
+            <th class="hud-label px-3 py-2.5 hidden lg:table-cell">PROPERTY</th>
+            <th class="hud-label px-3 py-2.5 hidden md:table-cell">TIMESTAMP</th>
+            <th class="hud-label px-3 py-2.5">STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="leadsTableBody"></tbody>
+      </table>
+
+      <div id="emptyState" class="hidden flex-col items-center justify-center py-14 text-center">
+        <p class="font-mono text-sm text-dim">$ no records match query</p>
+        <p class="font-mono text-xs text-dim mt-1 opacity-60">try a different grep pattern</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="text-center py-7">
+    <p class="font-mono text-[10px] text-dim tracking-widest">PEAKFLOW OPS CONSOLE · WEBHOOK RECEIVER SIMULATION · v1.1</p>
+  </footer>
+</div>
+
+<script>
+/* ===========================================================
+   STATE
+=========================================================== */
+const STORAGE_LEADS = 'peakflow_leads_v1';
+const STORAGE_REPORT = 'peakflow_weekly_report_v1';
+
+let leads = JSON.parse(localStorage.getItem(STORAGE_LEADS) || '[]');
+let weeklyReport = JSON.parse(localStorage.getItem(STORAGE_REPORT) || 'null');
+let trendChart = null;
+let lastInsertedId = null;
+const bootTime = Date.now();
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ===========================================================
+   INIT
+=========================================================== */
+document.addEventListener('DOMContentLoaded', () => {
+  initChart();
+  initScope();
+  renderAll();
+  bootTerminal();
+  updateLastSync();
+  setInterval(updateLastSync, 30000);
+  setInterval(updateUptime, 1000);
+
+  document.getElementById('terminalInput').addEventListener('keydown', (e) => {
+    if(e.key === 'Enter'){
+      const val = e.target.value.trim();
+      if(val){ runCommand(val); }
+      e.target.value = '';
+    }
+  });
+});
+
+function updateLastSync(){
+  document.getElementById('lastSync').textContent = new Date().toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+}
+function updateUptime(){
+  const s = Math.floor((Date.now() - bootTime) / 1000);
+  const h = String(Math.floor(s/3600)).padStart(2,'0');
+  const m = String(Math.floor((s%3600)/60)).padStart(2,'0');
+  const sec = String(s%60).padStart(2,'0');
+  document.getElementById('uptime').textContent = `${h}:${m}:${sec}`;
+}
+
+/* ===========================================================
+   RENDER ORCHESTRATION
+=========================================================== */
+function renderAll(){
+  renderMetrics();
+  renderTable();
+  renderWeeklyReport();
+  renderChart();
+  renderSparklines();
+}
+
+function last7DaysCounts(){
+  const counts = [];
+  for(let i = 6; i >= 0; i--){
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dayStr = d.toDateString();
+    counts.push(leads.filter(l => new Date(l.submittedAt).toDateString() === dayStr).length);
+  }
+  return counts;
+}
+
+function renderMetrics(){
+  document.getElementById('totalLeads').textContent = leads.length.toLocaleString('en-IN');
+
+  const today = new Date().toDateString();
+  const todayCount = leads.filter(l => new Date(l.submittedAt).toDateString() === today).length;
+  document.getElementById('todayIntake').textContent = `+${todayCount}`;
+
+  document.getElementById('weeklyTotal').textContent = weeklyReport ? weeklyReport.total_leads_this_week.toLocaleString('en-IN') : leads.length.toLocaleString('en-IN');
+  document.getElementById('weeklyReportDate').textContent = weeklyReport ? weeklyReport.report_date : 'none yet';
+
+  const latest = leads[0];
+  if(latest){
+    document.getElementById('latestLeadName').textContent = latest.name;
+    document.getElementById('latestLeadProperty').textContent = latest.property || '—';
+    document.getElementById('latestLeadTime').textContent = formatRelative(latest.submittedAt);
+  }
+}
+
+function renderWeeklyReport(){
+  if(weeklyReport){
+    document.getElementById('reportDate').textContent = weeklyReport.report_date;
+    document.getElementById('reportTotal').textContent = weeklyReport.total_leads_this_week.toLocaleString('en-IN');
+    document.getElementById('reportLatest').textContent = weeklyReport.latest_lead_name;
+  }
+}
+
+/* ===========================================================
+   SPARKLINES (mini canvas, no chart.js)
+=========================================================== */
+function drawSparkline(canvasId, data, color){
+  const canvas = document.getElementById(canvasId);
+  if(!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+
+  const max = Math.max(...data, 1);
+  const stepX = rect.width / (data.length - 1 || 1);
+  ctx.beginPath();
+  data.forEach((v, i) => {
+    const x = i * stepX;
+    const y = rect.height - (v / max) * (rect.height - 4) - 2;
+    if(i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const last = data[data.length - 1];
+  const lastX = (data.length - 1) * stepX;
+  const lastY = rect.height - (last / max) * (rect.height - 4) - 2;
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 2, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function renderSparklines(){
+  const counts = last7DaysCounts();
+  drawSparkline('sparkTotal', counts, '#39ff9e');
+  drawSparkline('sparkWeekly', counts, '#9d7bff');
+}
+
+/* ===========================================================
+   OSCILLOSCOPE (header live waveform)
+=========================================================== */
+let scopeCtx, scopeCanvas, scopeSpike = 0;
+function initScope(){
+  scopeCanvas = document.getElementById('scopeCanvas');
+  const resize = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = scopeCanvas.getBoundingClientRect();
+    scopeCanvas.width = rect.width * dpr;
+    scopeCanvas.height = rect.height * dpr;
+    scopeCtx = scopeCanvas.getContext('2d');
+    scopeCtx.scale(dpr, dpr);
+  };
+  resize();
+  window.addEventListener('resize', resize);
+  requestAnimationFrame(scopeTick);
+}
+
+let scopePhase = 0;
+function scopeTick(){
+  if(!scopeCtx){ requestAnimationFrame(scopeTick); return; }
+  const rect = scopeCanvas.getBoundingClientRect();
+  const w = rect.width, h = rect.height, mid = h/2;
+  scopeCtx.clearRect(0,0,w,h);
+
+  scopeCtx.strokeStyle = 'rgba(57,255,158,0.85)';
+  scopeCtx.lineWidth = 1.4;
+  scopeCtx.beginPath();
+  for(let x = 0; x <= w; x += 3){
+    const noise = Math.sin((x + scopePhase) * 0.06) * 3 + Math.sin((x + scopePhase) * 0.13) * 1.5;
+    const spike = scopeSpike * Math.exp(-Math.pow((x - w*0.5)/40, 2)) * Math.sin((x + scopePhase)*0.4);
+    const y = mid + noise + spike;
+    if(x === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+  }
+  scopeCtx.stroke();
+
+  if(scopeSpike > 0.02){ scopeSpike *= 0.9; } else { scopeSpike = 0; }
+  if(!prefersReducedMotion){ scopePhase += 1.6; }
+  requestAnimationFrame(scopeTick);
+}
+function triggerScopeSpike(){ scopeSpike = 18; }
+
+/* ===========================================================
+   TABLE RENDERING + SEARCH
+=========================================================== */
+function renderTable(){
+  const query = document.getElementById('searchInput').value.trim().toLowerCase();
+  const tbody = document.getElementById('leadsTableBody');
+  const emptyState = document.getElementById('emptyState');
+
+  const filtered = query
+    ? leads.filter(l => l.name.toLowerCase().includes(query) || l.email.toLowerCase().includes(query))
+    : leads;
+
+  document.getElementById('rowCount').textContent = filtered.length.toLocaleString('en-IN');
+
+  if(filtered.length === 0){
+    tbody.innerHTML = '';
+    emptyState.classList.remove('hidden');
+    emptyState.classList.add('flex');
+    return;
+  }
+  emptyState.classList.add('hidden');
+  emptyState.classList.remove('flex');
+
+  tbody.innerHTML = filtered.map(l => `
+    <tr class="border-b border-line/60 hover:bg-white/[0.02] transition-colors ${l.id === lastInsertedId ? 'row-new' : ''}">
+      <td class="px-3 py-2.5">
+        <p class="text-slate-200 font-medium ${l.id === lastInsertedId ? 'decode-target' : ''}" data-final="${escapeHtml(l.name)}">${l.id === lastInsertedId ? '' : escapeHtml(l.name)}</p>
+        <p class="text-dim text-xs sm:hidden">${escapeHtml(l.email)}</p>
+      </td>
+      <td class="px-3 py-2.5 text-slate-400 hidden sm:table-cell">${escapeHtml(l.email)}</td>
+      <td class="px-3 py-2.5 text-slate-400 hidden md:table-cell">${escapeHtml(l.phone || '—')}</td>
+      <td class="px-3 py-2.5 text-slate-400 hidden lg:table-cell">${escapeHtml(l.property || '—')}</td>
+      <td class="px-3 py-2.5 text-dim hidden md:table-cell">${escapeHtml(l.submittedAt)}</td>
+      <td class="px-3 py-2.5">
+        <span class="badge-status px-2 py-1 inline-block">${escapeHtml(l.status || 'New')}</span>
+      </td>
+    </tr>
+  `).join('');
+
+  const decodeEl = tbody.querySelector('.decode-target');
+  if(decodeEl){ decodeText(decodeEl, decodeEl.dataset.final); }
+
+  if(lastInsertedId){ setTimeout(() => { lastInsertedId = null; }, 2200); }
+}
+
+function decodeText(el, finalText){
+  if(prefersReducedMotion){ el.textContent = finalText; return; }
+  const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*';
+  let frame = 0;
+  const totalFrames = 14;
+  const interval = setInterval(() => {
+    frame++;
+    const revealCount = Math.floor((frame / totalFrames) * finalText.length);
+    let out = '';
+    for(let i = 0; i < finalText.length; i++){
+      if(i < revealCount || finalText[i] === ' '){ out += finalText[i]; }
+      else { out += glyphs[Math.floor(Math.random() * glyphs.length)]; }
+    }
+    el.textContent = out;
+    if(frame >= totalFrames){ el.textContent = finalText; clearInterval(interval); }
+  }, 35);
+}
+
+function escapeHtml(str){
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+
+function formatRelative(ts){
+  const diffMs = Date.now() - new Date(ts.replace(' ', 'T')).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if(mins < 1) return 'just now';
+  if(mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if(hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs/24)}d ago`;
+}
+
+/* ===========================================================
+   CHART.JS — OSCILLOSCOPE-STYLE TREND
+=========================================================== */
+function initChart(){
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, 220);
+  gradient.addColorStop(0, 'rgba(57,255,158,0.28)');
+  gradient.addColorStop(1, 'rgba(57,255,158,0)');
+
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [{
+      label: 'Leads', data: [],
+      borderColor: '#39ff9e', backgroundColor: gradient,
+      borderWidth: 2, pointBackgroundColor: '#05070d', pointBorderColor: '#39ff9e',
+      pointBorderWidth: 1.5, pointRadius: 3, pointHoverRadius: 5,
+      tension: 0.35, fill: true
+    }]},
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#0a0f1c', borderColor: '#1c2740', borderWidth: 1,
+          titleColor: '#c9d6ec', bodyColor: '#39ff9e', padding: 10, cornerRadius: 3,
+          displayColors: false, titleFont: { family:'JetBrains Mono', size:11 }, bodyFont: { family:'JetBrains Mono', size:12 }
+        }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(28,39,64,0.6)' }, ticks: { color: '#5c6a87', font: { family:'JetBrains Mono', size:10 } } },
+        y: { beginAtZero: true, grid: { color: 'rgba(28,39,64,0.6)' }, ticks: { color: '#5c6a87', font: { family:'JetBrains Mono', size:10 }, precision:0 } }
+      }
+    }
+  });
+}
+function renderChart(){
+  const labels = [];
+  for(let i = 6; i >= 0; i--){
+    const d = new Date(); d.setDate(d.getDate() - i);
+    labels.push(d.toLocaleDateString('en-IN', { weekday:'short' }));
+  }
+  trendChart.data.labels = labels;
+  trendChart.data.datasets[0].data = last7DaysCounts();
+  trendChart.update();
+}
+
+/* ===========================================================
+   TOASTS
+=========================================================== */
+function showToast(title, subtitle, tone = 'phosphor'){
+  const stack = document.getElementById('toastStack');
+  const accent = tone === 'violet' ? 'var(--violet)' : tone === 'amber' ? 'var(--amber)' : 'var(--phosphor)';
+  const toast = document.createElement('div');
+  toast.className = 'toast hud-panel rounded-sm px-4 py-3 flex items-start gap-3';
+  toast.style.setProperty('--accent', accent);
+  toast.innerHTML = `
+    <span class="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style="background:${accent}"></span>
+    <div class="min-w-0">
+      <p class="text-sm font-medium text-slate-100 truncate font-mono">${escapeHtml(title)}</p>
+      <p class="text-xs text-dim mt-0.5 font-mono truncate">${escapeHtml(subtitle)}</p>
+    </div>`;
+  stack.appendChild(toast);
+  setTimeout(() => {
+    toast.style.transition = 'opacity 0.3s, transform 0.3s';
+    toast.style.opacity = '0'; toast.style.transform = 'translateX(20px)';
+    setTimeout(() => toast.remove(), 300);
+  }, 4000);
+}
+
+/* ===========================================================
+   TERMINAL
+=========================================================== */
+function bootTerminal(){
+  termLine('[BOOT] peakflow ops console initialized', 'dim');
+  termLine(`[BOOT] ${leads.length} lead record(s) loaded from local storage`, 'dim');
+  termLine("[OK] type 'help' to list available commands", 'phosphor');
+}
+
+function termLine(text, tone = 'text'){
+  const log = document.getElementById('terminalLog');
+  const colors = { phosphor:'var(--phosphor)', violet:'var(--violet)', amber:'var(--amber)', dim:'var(--dim)', danger:'var(--danger)', text:'var(--text)' };
+  const line = document.createElement('div');
+  line.className = 'ln';
+  line.style.color = colors[tone] || colors.text;
+  line.textContent = text;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function runCommand(raw){
+  const cmd = raw.trim().toLowerCase();
+  termLine(`guest@peakflow:~$ ${raw}`, 'text');
+
+  switch(true){
+    case cmd === 'help':
+      termLine('available commands:', 'phosphor');
+      termLine('  simulate lead      -> fire a mock new_lead webhook', 'dim');
+      termLine('  simulate report    -> fire a mock weekly_report webhook', 'dim');
+      termLine('  status             -> print system status', 'dim');
+      termLine('  export csv         -> download leads as CSV', 'dim');
+      termLine('  ls leads           -> list captured lead count', 'dim');
+      termLine('  clear              -> clear terminal log', 'dim');
+      break;
+
+    case cmd === 'simulate lead' || cmd === 'lead' || cmd === 'simulate-lead':
+      simulateNewLead();
+      break;
+
+    case cmd === 'simulate report' || cmd === 'report' || cmd === 'simulate-report':
+      simulateWeeklyReport();
+      break;
+
+    case cmd === 'status':
+      termLine(`system: ACTIVE | leads: ${leads.length} | uptime: ${document.getElementById('uptime').textContent}`, 'phosphor');
+      break;
+
+    case cmd === 'export csv' || cmd === 'export':
+      exportCSV();
+      break;
+
+    case cmd === 'ls leads' || cmd === 'ls':
+      termLine(`${leads.length} lead record(s) in local storage`, 'phosphor');
+      break;
+
+    case cmd === 'clear':
+      document.getElementById('terminalLog').innerHTML = '';
+      break;
+
+    case cmd === 'whoami':
+      termLine('guest — read/write access to local simulation state', 'dim');
+      break;
+
+    default:
+      termLine(`command not found: "${raw}" — type 'help'`, 'danger');
+  }
+}
+
+/* ===========================================================
+   WEBHOOK ENDPOINTS
+   SYSTEM 1 — new/test lead form submissions ONLY. Never call
+               this endpoint to refresh or fetch existing data.
+   SYSTEM 2 — weekly report sync. Triggered only by the explicit
+               "Sync Weekly Report" button.
+=========================================================== */
+const SYSTEM1_WEBHOOK_URL = 'https://ste-ffan-das-my-n8n-live.hf.space/webhook/';
+const SYSTEM2_WEBHOOK_URL = 'https://ste-ffan-das-my-n8n-live.hf.space/webhook/weekly-report';
+
+async function pingSystem1NewLead(payload){
+  try{
+    termLine(`[TX] POST -> SYSTEM_1 :: new_lead`, 'dim');
+    const res = await fetch(SYSTEM1_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if(!res.ok) throw new Error(`HTTP ${res.status}`);
+    termLine(`[OK] SYSTEM_1 accepted new_lead submission`, 'phosphor');
+  } catch(err){
+    termLine(`[ERROR] SYSTEM_1 webhook failed: ${err.message}`, 'danger');
+    showToast('System 1 webhook failed', err.message, 'amber');
+  }
+}
+
+async function pingSystem2WeeklyReport(){
+  termLine(`[TX] POST -> SYSTEM_2 :: sync_weekly_report`, 'dim');
+  try{
+    const res = await fetch(SYSTEM2_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'sync_weekly_report', requestedAt: new Date().toISOString() })
+    });
+    if(!res.ok) throw new Error(`HTTP ${res.status}`);
+    let data = null;
+    try{ data = await res.json(); } catch(_){ /* non-JSON response is fine */ }
+    if(data){ handleWeeklyReport(data); }
+    termLine(`[OK] SYSTEM_2 weekly report synced`, 'violet');
+    showToast('Weekly report synced', 'System 2 webhook responded', 'violet');
+  } catch(err){
+    termLine(`[ERROR] SYSTEM_2 webhook failed: ${err.message}`, 'danger');
+    showToast('System 2 webhook failed', err.message, 'amber');
+  }
+}
+
+/* ===========================================================
+   WEBHOOK RECEIVERS
+   Call directly from DevTools to simulate real n8n POSTs:
+     receiveWebhook({ event:"new_lead", name:"...", ... })
+     receiveWebhook({ event:"weekly_report", ... })
+=========================================================== */
+function receiveWebhook(payload){
+  try {
+    termLine(`[EVENT] webhook received :: ${payload.event}`, 'violet');
+    if(payload.event === 'new_lead'){ handleNewLead(payload); }
+    else if(payload.event === 'weekly_report'){ handleWeeklyReport(payload); }
+    else { termLine(`[WARN] unknown event type: ${payload.event}`, 'danger'); }
+  } catch(err){
+    termLine(`[ERROR] failed to process payload: ${err.message}`, 'danger');
+    console.error('[Peakflow] webhook error:', err);
+  }
+}
+
+function handleNewLead(payload){
+  const lead = {
+    id: 'lead_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
+    name: payload.name || 'Unknown',
+    email: payload.email || '—',
+    phone: payload.phone || '—',
+    property: payload.property || '—',
+    submittedAt: payload.submittedAt || new Date().toISOString().slice(0,19).replace('T',' '),
+    status: 'New'
+  };
+  leads.unshift(lead);
+  lastInsertedId = lead.id;
+  localStorage.setItem(STORAGE_LEADS, JSON.stringify(leads));
+
+  triggerScopeSpike();
+  renderAll();
+  termLine(`[OK] lead indexed :: ${lead.name} :: ${lead.property}`, 'phosphor');
+  showToast('New lead captured', `${lead.name} · ${lead.property}`, 'phosphor');
+}
+
+function handleWeeklyReport(payload){
+  weeklyReport = {
+    report_date: payload.report_date,
+    total_leads_this_week: payload.total_leads_this_week,
+    latest_lead_name: payload.latest_lead_name
+  };
+  localStorage.setItem(STORAGE_REPORT, JSON.stringify(weeklyReport));
+  renderMetrics(); renderWeeklyReport(); renderChart();
+  termLine(`[OK] weekly report stored :: ${weeklyReport.report_date}`, 'violet');
+  showToast('Weekly report received', weeklyReport.report_date, 'violet');
+}
+
+window.receiveWebhook = receiveWebhook;
+
+/* ===========================================================
+   MOCK PAYLOAD SIMULATORS
+=========================================================== */
+const MOCK_NAMES = ['Rajesh Das','Priya Sharma','Amit Verma','Sneha Iyer','Vikram Nair','Ananya Roy','Karan Mehta','Divya Pillai'];
+const MOCK_PROPERTIES = ['3 BHK Villa','2 BHK Apartment','Commercial Plot','4 BHK Penthouse','Studio Flat','Farmhouse'];
+
+function simulateNewLead(){
+  const name = MOCK_NAMES[Math.floor(Math.random() * MOCK_NAMES.length)];
+  const property = MOCK_PROPERTIES[Math.floor(Math.random() * MOCK_PROPERTIES.length)];
+  const now = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  const submittedAt = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+  const payload = {
+    event: 'new_lead', name,
+    email: name.toLowerCase().replace(' ', '.') + '@example.com',
+    phone: '+91 ' + Math.floor(9000000000 + Math.random() * 999999999),
+    property, submittedAt
+  };
+
+  // Reflect locally in the console immediately...
+  receiveWebhook(payload);
+  // ...and forward the test lead submission to System 1.
+  pingSystem1NewLead(payload);
+}
+
+function simulateWeeklyReport(){
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-IN', { weekday:'long', month:'short', day:'numeric', year:'numeric' });
+  receiveWebhook({
+    event: 'weekly_report', report_date: dateStr,
+    total_leads_this_week: leads.length || Math.floor(Math.random()*30)+10,
+    latest_lead_name: leads[0] ? leads[0].name : 'Rajesh Das'
+  });
+}
+
+/* ===========================================================
+   CSV EXPORT
+=========================================================== */
+function exportCSV(){
+  if(leads.length === 0){
+    termLine('[WARN] no leads to export', 'danger');
+    showToast('Nothing to export', 'No leads captured yet', 'amber');
+    return;
+  }
+  const headers = ['Name','Email','Phone','Property','Timestamp','Status'];
+  const rows = leads.map(l => [l.name, l.email, l.phone, l.property, l.submittedAt, l.status]);
+  const csvContent = [headers, ...rows]
+    .map(row => row.map(f => `"${String(f ?? '').replace(/"/g,'""')}"`).join(','))
+    .join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = `peakflow-leads-${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(link); link.click(); document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  termLine(`[OK] exported ${leads.length} record(s) to CSV`, 'phosphor');
+  showToast('Export complete', `${leads.length} leads exported`, 'phosphor');
+}
+</script>
+</body>
+</html>
